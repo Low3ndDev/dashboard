@@ -1,0 +1,204 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// LEAD — Central entity. Every piece of data revolves around a lead.
+// Represents a prospective client business.
+// ============================================================================
+model Lead {
+  id             String    @id @default(cuid())
+  businessName   String
+  website        String
+  industry       String
+  status         String    @default("new")
+  // Pipeline: new -> auditing -> audited -> contacted -> replied -> booked -> converted -> churned
+
+  contactName    String?
+  contactEmail   String?
+  phone          String?
+
+  auditScore     Int?
+  auditFindings  String?
+
+  source         String    @default("manual")
+  // Origin: manual, google_maps, yellow_pages, referral, web_search
+
+  assignedAgent  String?
+  notes          String?
+
+  value          Float?    // Deal value in AUD (set when converted)
+
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  audits         Audit[]
+  outreach       Outreach[]
+  qaReports      QAReport[]
+  agentLogs      AgentLog[]
+  onboarding     Onboarding?
+
+  @@map("leads")
+}
+
+// ============================================================================
+// AGENT — The 6 Hermes bots
+// ============================================================================
+model Agent {
+  id            String   @id @default(cuid())
+  name          String   @unique
+  profile       String   @unique
+  role          String
+  model         String
+  provider      String
+  costPerUse    Float?
+  channelName   String?
+  channelId     String?
+
+  status        String   @default("idle")
+  // idle, running, error, offline
+
+  currentTask   String?
+  lastActivity  DateTime @default(now())
+  uptimeMinutes Int      @default(0)
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  agentLogs     AgentLog[]
+
+  @@map("agents")
+}
+
+// ============================================================================
+// AUDIT — Website audit results
+// ============================================================================
+model Audit {
+  id           String    @id @default(cuid())
+  leadId       String
+  score        Int
+  findings     String
+  buildPrompt  String?
+  vaultPath    String?
+  status       String    @default("completed")
+  completedAt  DateTime?
+  createdAt    DateTime  @default(now())
+
+  lead         Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@map("audits")
+}
+
+// ============================================================================
+// OUTREACH — Email communication tracking
+// ============================================================================
+model Outreach {
+  id            String    @id @default(cuid())
+  leadId        String
+  variation     String
+  subject       String?
+  body          String?
+  sentAt        DateTime  @default(now())
+  opened        Boolean   @default(false)
+  replied       Boolean   @default(false)
+  replyContent  String?
+  status        String    @default("sent")
+  followUpSent  Boolean   @default(false)
+  followUpAt    DateTime?
+  followUpBody  String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  lead          Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@map("outreach")
+}
+
+// ============================================================================
+// AGENT LOG — Activity ledger
+// ============================================================================
+model AgentLog {
+  id        String   @id @default(cuid())
+  agentId   String
+  leadId    String?
+
+  action    String
+  details   String
+  level     String   @default("info")
+
+  createdAt DateTime @default(now())
+
+  agent     Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  lead      Lead?    @relation(fields: [leadId], references: [id], onDelete: SetNull)
+
+  @@map("agent_logs")
+}
+
+// ============================================================================
+// METRIC — Daily aggregated performance data
+// ============================================================================
+model Metric {
+  id              String   @id @default(cuid())
+  date            String
+
+  leadsSourced    Int      @default(0)
+  leadsAudited    Int      @default(0)
+  outreachSent    Int      @default(0)
+  repliesReceived Int      @default(0)
+  conversions     Int      @default(0)
+
+  revenue         Float    @default(0)   // AUD
+  costs           Float    @default(0)   // USD (API costs)
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([date])
+  @@map("metrics")
+}
+
+// ============================================================================
+// QA REPORT — Quality assurance for demo websites
+// ============================================================================
+model QAReport {
+  id            String   @id @default(cuid())
+  leadId        String
+  businessName  String
+  demoUrl       String?
+  overallScore  Int
+  checklistJson String
+  notes         String?
+  status        String   @default("passed")
+  createdAt     DateTime @default(now())
+
+  lead          Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@map("qa_reports")
+}
+
+// ============================================================================
+// ONBOARDING — Client onboarding tracking (7-phase process)
+// ============================================================================
+model Onboarding {
+  id            String   @id @default(cuid())
+  leadId        String   @unique
+  packageType   String
+  currentPhase  Int      @default(0)
+  totalPhases   Int      @default(7)
+  stepProgress  String
+  status        String   @default("in_progress")
+  startedAt     DateTime @default(now())
+  completedAt   DateTime?
+  slaDeadline   DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  lead          Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@map("onboarding")
+}
